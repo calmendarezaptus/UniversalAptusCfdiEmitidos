@@ -3,6 +3,7 @@ import 'animate.css'
 import { Toaster, toast } from 'sonner'
 import { Ban, FileText, Info, Loader2, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
+import { BotonCsv, BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -11,7 +12,7 @@ import { Archivos, AvisoProveedor, CancelacionInfo, Encabezado, EstadoBadge, Nav
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls, useTheme } from '@/lib/ui'
 import {
-  cancelarCfdi, coincide, ESTADO_LABEL, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
+  cancelarCfdi, cfdisCsv, coincide, ESTADO_LABEL, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
   type Cancelable, type Cfdi, type Estado, type Proveedor,
 } from '@/lib/cfdi'
 
@@ -110,10 +111,10 @@ function App() {
   const c = sel.c
   const cancelable = !!c && esAptus && c.origen === 'aptus' && c.estado === 'vigente' && !!c.uuid
   return (
-    <div className="min-h-screen bg-slate-50/50 p-2 sm:p-4 lg:p-8 flex justify-center items-start font-sans w-full">
+    <div className="min-h-screen bg-slate-50/50 p-2 sm:p-4 lg:p-8 print:p-0 flex justify-center items-start font-sans w-full">
       <Toaster position="top-center" richColors />
-      <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-5 lg:p-8 relative animate__animated animate__fadeIn animate__faster">
-        <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0"></div>
+      <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-5 lg:p-8 print:p-0 print:border-0 print:shadow-none print:rounded-none print:bg-none print:bg-white relative animate__animated animate__fadeIn animate__faster">
+        <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0 print:hidden"></div>
         <Encabezado icon={FileText} titulo="CFDI emitidos" subtitulo="Facturas y complementos timbrados: archivos, estatus ante el SAT y cancelación" theme={theme} setTheme={setTheme}
           acciones={<Button variant="outline" onClick={() => void load()} disabled={loading} className="flex-1 lg:flex-none h-11 px-4 rounded-lg border-slate-200 text-slate-700 gap-2"><RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />Actualizar</Button>} />
         <NavCfdi actual="emitidos" />
@@ -121,7 +122,12 @@ function App() {
 
         <div className="relative z-10 grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-4 items-start">
           <section className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-3">
+            <EncabezadoImpresion titulo="CFDI emitidos" lineas={[
+              [f.tipo ? TIPO_LABEL[f.tipo] : 'Todos los tipos', f.estado ? ESTADO_LABEL[f.estado as Estado] : 'Todos los estados',
+                f.origen === 'aptus' ? 'Timbrados en Aptus' : f.origen === 'interno' ? 'Registro manual' : 'Timbrados y registrados', texto.trim() && `Búsqueda: "${texto.trim()}"`].filter(Boolean).join(' · '),
+              `${filas.length} CFDI`,
+            ]} />
+            <div className="flex flex-wrap items-center gap-2 mb-3 print:hidden">
               <select className={selectCls} value={f.tipo} onChange={e => setF(x => ({ ...x, tipo: e.target.value }))} aria-label="Tipo">
                 <option value="">Todos los tipos</option><option value="I">Ingreso</option><option value="E">Egreso</option><option value="P">Complemento de pago</option>
               </select>
@@ -136,6 +142,8 @@ function App() {
                 <Input className={cn(inputCls, 'pl-8 pr-8')} placeholder="Factura, UUID, RFC o serie-folio" value={texto} onChange={e => setTexto(e.target.value)} aria-label="Buscar" />
                 {texto && <button type="button" aria-label="Borrar búsqueda" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400" onClick={() => setTexto('')}><X className="w-4 h-4" /></button>}
               </div>
+              <BotonCsv nombre={`CFDI emitidos ${new Date().toISOString().slice(0, 10)}`} csv={() => cfdisCsv(filas)} disabled={!filas.length} className="h-9" />
+              <BotonPdf titulo={`CFDI emitidos ${new Date().toISOString().slice(0, 10)}`} disabled={!filas.length} className="h-9" />
             </div>
             {error && <p role="alert" className="text-xs text-red-700 mb-2">{error}</p>}
             {loading && !lista ? <p className="text-xs text-slate-500">Cargando…</p> : !filas.length ? <p className="text-sm text-slate-500">No hay CFDI con estos filtros.</p> : (
@@ -159,7 +167,7 @@ function App() {
             )}
           </section>
 
-          <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
+          <section ref={detalleRef} className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0 print:hidden">
             {!selId ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />Elige un CFDI para ver su detalle.</p>
               : sel.loading && !c ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-theme-text" />Cargando…</p>
               : sel.error ? <p role="alert" className="text-sm text-red-700">{sel.error}</p>
