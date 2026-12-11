@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import 'animate.css'
 import { Toaster, toast } from 'sonner'
-import { Ban, FileText, Info, Loader2, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
+import { Ban, FileText, Info, Loader2, RefreshCw, Replace, Search, ShieldCheck, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { BotonCsv, BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
-import { Archivos, AvisoProveedor, CancelacionInfo, Encabezado, EstadoBadge, NavCfdi, urlEmitido } from '@/components/Comun'
+import { Archivos, AvisoProveedor, CancelacionInfo, Encabezado, EstadoBadge, Mensajes, NavCfdi, urlEmitido } from '@/components/Comun'
+import { DialogoSustituir } from '@/components/Sustituir'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls, useTheme } from '@/lib/ui'
 import {
-  cancelarCfdi, cfdisCsv, coincide, ESTADO_LABEL, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
+  cancelarCfdi, cfdisCsv, coincide, ESTADO_LABEL, etiquetaParte, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
   type Cancelable, type Cfdi, type Estado, type Proveedor,
 } from '@/lib/cfdi'
 
@@ -44,7 +45,7 @@ function App() {
     try { setLista(await getCfdis(org, f)) } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo cargar la lista.') } finally { setLoading(false) }
   }
   useEffect(() => { void load() }, [org, f]) // eslint-disable-line react-hooks/exhaustive-deps
-  const filas = useMemo(() => (lista ?? []).filter(c => coincide(texto, c.invoice_number, c.uuid, c.receptor_rfc, serieFolio(c), c.payment_id))
+  const filas = useMemo(() => (lista ?? []).filter(c => coincide(texto, c.invoice_number, c.uuid, c.receptor_rfc, serieFolio(c), c.payment_id, ...(c.facturas ?? []).map(f => f.invoice_number), c.receptor?.nombre))
     .sort((a, b) => (b.fecha_timbrado || b.creado_en || '').localeCompare(a.fecha_timbrado || a.creado_en || '') || b.id - a.id), [lista, texto])
 
   // ── Detalle ──
@@ -108,8 +109,14 @@ function App() {
     } finally { setBusy('') }
   }
 
+  // ── Sustituir (CFDI nuevo relacionado 04; el anterior se cancela con 01) ──
+  const [sustOpen, setSustOpen] = useState(false)
+
   const c = sel.c
   const cancelable = !!c && esAptus && c.origen === 'aptus' && c.estado === 'vigente' && !!c.uuid
+  const sustituible = cancelable && c?.tipo === 'I' && !c?.sustituido_por
+  const sustituidoPor = c?.sustituido_por == null ? null : typeof c.sustituido_por === 'number' ? { cfdi_id: c.sustituido_por } : c.sustituido_por
+  const facturasDe = (x: Cfdi) => (x.facturas?.length ? x.facturas.map(f => f.invoice_number) : [x.invoice_number]).filter(Boolean).join(', ')
   return (
     <div className="min-h-screen bg-slate-50/50 p-2 sm:p-4 lg:p-8 print:p-0 flex justify-center items-start font-sans w-full">
       <Toaster position="top-center" richColors />
@@ -155,8 +162,8 @@ function App() {
                       <tr key={x.id} onClick={() => elegir(x)} className={cn('cursor-pointer align-top hover:bg-theme-light/50', selId === x.id && 'bg-theme-light')}>
                         <td className="py-2 pr-3 whitespace-nowrap"><button type="button" className="font-semibold text-slate-800 hover:underline" onClick={e => { e.stopPropagation(); elegir(x) }}>{serieFolio(x)}</button>
                           <span className="block text-[10px] text-slate-500">{TIPO_LABEL[x.tipo] ?? x.tipo} · {formatFecha(x.fecha_timbrado || x.fecha)}</span></td>
-                        <td className="py-2 pr-3">{x.invoice_number || '—'}{x.tipo === 'P' && x.payment_id && <span className="block text-[10px] text-slate-500">Pago {x.payment_id.slice(-6)}</span>}</td>
-                        <td className="py-2 pr-3 font-mono text-[11px]">{x.receptor_rfc || '—'}</td>
+                        <td className="py-2 pr-3">{facturasDe(x) || '—'}{etiquetaParte(x) && <span className="block text-[10px] text-slate-500">{etiquetaParte(x)}</span>}{x.tipo === 'P' && x.payment_id && <span className="block text-[10px] text-slate-500">Pago {x.payment_id.slice(-6)}</span>}</td>
+                        <td className="py-2 pr-3"><span className="font-mono text-[11px]">{x.receptor_rfc || '—'}</span>{x.receptor && !x.receptor.principal && <span className="block text-[10px] text-slate-500">razón social hija</span>}</td>
                         <td className={cn(num, 'py-2 pr-3')}>{x.tipo === 'P' ? <span className="text-slate-400">—</span> : formatMoney(x.total, x.moneda)}</td>
                         <td className="py-2"><EstadoBadge e={x.estado} prueba={x.prueba} />{x.origen === 'interno' && <span className="block text-[10px] text-slate-500">registro manual</span>}</td>
                       </tr>
@@ -175,17 +182,20 @@ function App() {
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h2 className="text-lg font-bold text-slate-900">{serieFolio(c)} <span className="text-sm font-normal text-slate-500">{TIPO_LABEL[c.tipo] ?? c.tipo}</span></h2>
+                      <h2 className="text-lg font-bold text-slate-900">{serieFolio(c)} <span className="text-sm font-normal text-slate-500">{TIPO_LABEL[c.tipo] ?? c.tipo}{etiquetaParte(c) ? ` · ${etiquetaParte(c)}` : ''}</span></h2>
                       <p className="font-mono text-[11px] text-slate-600 break-all">{c.uuid || 'sin UUID'}</p>
                     </div>
                     <EstadoBadge e={c.estado} prueba={c.prueba} />
                   </div>
                   <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
-                    {([['Factura', c.invoice_number], ['Receptor', c.receptor_rfc], ['Total', c.tipo === 'P' ? '—' : formatMoney(c.total, c.moneda)], ['Método / forma', [c.metodo_pago, c.forma_pago].filter(Boolean).join(' · ') || '—'],
+                    {([['Factura', facturasDe(c)], ['Receptor', c.receptor ? `${c.receptor.nombre} · ${c.receptor.rfc}` : c.receptor_rfc], ['Cliente', c.cliente?.nombre ?? '—'], ['Total', c.tipo === 'P' ? '—' : formatMoney(c.total, c.moneda)], ['Método / forma', [c.metodo_pago, c.forma_pago].filter(Boolean).join(' · ') || '—'],
                       ['Timbrado', formatFecha(c.fecha_timbrado)], ['Emisor', c.emisor], ['Estatus SAT', c.status_sat || '—'], ['Última consulta', formatFecha(c.ultima_consulta)], ['Prebill', c.prebill_id ? `#${c.prebill_id}` : '—']] as const).map(([l, v]) => (
                       <div key={l} className="min-w-0"><dt className="text-[10px] text-slate-500">{l}</dt><dd className="truncate">{v || '—'}</dd></div>
                     ))}
                   </dl>
+                  {c.receptor && !c.receptor.principal && <p className="text-xs text-slate-600">Expedido a una razón social hija de <b>{c.cliente?.nombre ?? 'el cliente'}</b>; sigue ligado a ese cliente.</p>}
+                  {c.sustitucion && <p className="text-xs rounded-lg border border-sky-200 bg-sky-50 p-2 text-sky-900">Sustituye a <a className="underline" href={urlEmitido({ id: c.sustitucion.cfdi_id_anterior })}>{c.sustitucion.uuid_anterior}</a> · cancelación del anterior: {c.sustitucion.estado.replace(/_/g, ' ')}{c.sustitucion.error ? ` · ${c.sustitucion.error}` : ''}</p>}
+                  {sustituidoPor && <p className="text-xs rounded-lg border border-sky-200 bg-sky-50 p-2 text-sky-900">Sustituido por <a className="underline" href={urlEmitido({ id: sustituidoPor.cfdi_id })}>{sustituidoPor.uuid ?? `CFDI #${sustituidoPor.cfdi_id}`}</a>{sustituidoPor.estado ? ` (${ESTADO_LABEL[sustituidoPor.estado] ?? sustituidoPor.estado})` : ''}</p>}
                   {c.cancelacion ? <CancelacionInfo c={c.cancelacion} /> : c.motivo_cancelacion && <p className="text-xs text-slate-600">Cancelación solicitada {formatFecha(c.cancelacion_solicitada_en)} · motivo {c.motivo_cancelacion}{c.sustituto ? ` · sustituto ${c.sustituto}` : ''}</p>}
                   {c.moneda_factura && (c.conversion || c.tipo_cambio_fuente) && (
                     <p className="text-xs text-slate-600">
@@ -195,7 +205,19 @@ function App() {
                     </p>
                   )}
                   {!!c.advertencias?.length && <ul className="text-xs rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-900 list-disc pl-6">{c.advertencias.map(a => <li key={a}>{a}</li>)}</ul>}
-                  {c.error && <p role="alert" className="text-xs text-red-700">{c.error}</p>}
+                  {c.error && !c.bloqueantes?.length && <p role="alert" className="text-xs text-red-700">{c.error}{c.error_api?.code ? ` (${c.error_api.code})` : ''}</p>}
+                  <Mensajes bloqueantes={c.bloqueantes} titulo="La API rechazó el timbrado:" />
+                  {!!c.facturas?.length && (c.facturas.length > 1 || c.modo !== 'completa') && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[420px] text-xs">
+                        <thead><tr className="border-b border-slate-200"><th className={th}>Factura</th><th className={cn(th, 'text-right')}>Total en Books</th><th className={cn(th, 'text-right')}>En este CFDI</th></tr></thead>
+                        <tbody className="divide-y divide-slate-100">{c.facturas.map(ff => (
+                          <tr key={ff.invoice_id}><td className="py-1.5 pr-3">{ff.invoice_number}</td><td className={cn(num, 'pr-3')}>{formatMoney(ff.total, ff.moneda_factura)}</td><td className={num}>{formatMoney(ff.total_cfdi ?? ff.total, ff.moneda_cfdi ?? ff.moneda_factura)}</td></tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                  )}
+                  {!!c.hermanos?.length && <p className="text-xs text-slate-600">Otras partes de la factura: {c.hermanos.map(h => <a key={h.cfdi_id} href={urlEmitido({ id: h.cfdi_id })} className="underline mr-2">{[h.serie, h.folio].filter(Boolean).join('-') || `#${h.cfdi_id}`}{h.parte ? ` (parte ${h.parte} de ${h.partes})` : ''} · {formatMoney(h.total, h.moneda)} · {ESTADO_LABEL[h.estado] ?? h.estado}</a>)}</p>}
                   {!!c.impuestos?.length && <p className="text-xs text-slate-600">Impuestos: {c.impuestos.map(i => `IVA ${Math.round(i.tasa * 100)}% sobre ${formatMoney(i.base)} = ${formatMoney(i.importe)}`).join(' · ')}</p>}
                   {!!c.monto_excluido && <p className="text-xs text-slate-500">Fuera del CFDI (reembolsos): {formatMoney(c.monto_excluido, c.moneda)}</p>}
                   {c.tipo === 'P' && !!c.documentos?.length && (
@@ -215,6 +237,7 @@ function App() {
                         {busy === 'estatus' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}Consultar estatus SAT
                       </Button>
                     )}
+                    {sustituible && <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!!busy} onClick={() => setSustOpen(true)} title="CFDI nuevo (otra razón social, moneda o datos) que reemplaza a este"><Replace className="w-4 h-4" />Sustituir</Button>}
                     {cancelable && <Button variant="outline" className="h-10 gap-1.5 border-red-200 text-red-700 hover:bg-red-50" disabled={!!busy} onClick={abrirCancelar}><Ban className="w-4 h-4" />Cancelar CFDI</Button>}
                   </div>
                 </div>
@@ -256,6 +279,9 @@ function App() {
                 )}
               </div>
             )}
+            {!!revision.data?.facturas_liberadas?.length && (
+              <p className="text-xs text-slate-600">Al cancelarlo vuelve al saldo por timbrar: {revision.data.facturas_liberadas.map(fl => `${fl.invoice_number} ${formatMoney(fl.vuelve_al_saldo, fl.moneda)}${fl.otros_cfdi_vivos ? ` (la factura conserva ${fl.otros_cfdi_vivos} CFDI vigente${fl.otros_cfdi_vivos === 1 ? '' : 's'})` : ''}`).join(' · ')}</p>
+            )}
             {!!revision.data?.avisos.length && <ul className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900 list-disc pl-5">{revision.data.avisos.map(a => <li key={a}>{a}</li>)}</ul>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" className="h-10 border-slate-200" disabled={!!busy} onClick={() => setCancelOpen(false)}>No cancelar</Button>
@@ -266,6 +292,8 @@ function App() {
           </div>
         </DialogContent>
       </Dialog>
+      {org && c && <DialogoSustituir org={org} c={c} open={sustOpen} onOpenChange={setSustOpen} onListo={() => { void cargar(c.id); void load() }}
+        avisar={(title, message, type = 'error') => setModal({ isOpen: true, type, title, message })} />}
       <StatusModal isOpen={modal.isOpen} onClose={!org ? undefined : () => setModal(m => ({ ...m, isOpen: false }))} type={modal.type} title={modal.title} message={modal.message} />
     </div>
   )
