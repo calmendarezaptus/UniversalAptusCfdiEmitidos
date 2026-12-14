@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import 'animate.css'
 import { Toaster, toast } from 'sonner'
-import { Ban, FileText, Info, Loader2, RefreshCw, Replace, Search, ShieldCheck, X } from 'lucide-react'
+import { Ban, FileText, Info, Loader2, RefreshCw, Replace, ShieldCheck } from 'lucide-react'
 import { Card } from '@/components/ui/card'
-import { BotonCsv, BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
+import { BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
+import { BotonExcel, encabezadoLibro, hoy } from '@/components/ExportarExcel'
+import { SaldosCfdi } from '@/components/Saldos'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
-import { AdjuntosBooks, Archivos, AvisoProveedor, CancelacionInfo, Encabezado, EstadoBadge, Mensajes, NavCfdi, urlEmitido } from '@/components/Comun'
+import { AdjuntosBooks, Archivos, AvisoProveedor, BarraFiltros, CancelacionInfo, Encabezado, EstadoBadge, Mensajes, NavCfdi, urlEmitido } from '@/components/Comun'
 import { DialogoSustituir } from '@/components/Sustituir'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls, useTheme } from '@/lib/ui'
 import {
-  cancelarCfdi, cfdisCsv, coincide, ESTADO_LABEL, etiquetaParte, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
-  type Cancelable, type Cfdi, type Estado, type Proveedor,
+  cancelarCfdi, clientesDe, COLS_CFDI, COLS_DOCS_COMPLEMENTO, describirFiltro, docsComplementos, ESTADO_LABEL, filtrarCfdis, monedasDe, etiquetaParte, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
+  type Cancelable, type Cfdi, type Estado, type FiltroCfdi, type Proveedor,
 } from '@/lib/cfdi'
 
 type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: string }
@@ -26,6 +28,8 @@ function App() {
   const [theme, setTheme] = useTheme()
   const params = new URLSearchParams(window.location.search)
   const [org] = useState(() => params.get('organization_id'))
+  const [recarga, setRecarga] = useState(0)
+  const [vista] = useState<'lista' | 'saldos'>(() => params.get('vista') === 'saldos' ? 'saldos' : 'lista')
   const [inicial] = useState(() => { const v = Number(params.get('cfdi_id')); return Number.isInteger(v) && v > 0 ? v : null })
   const [modal, setModal] = useState<Modal>({ isOpen: !org, type: 'error', title: 'Error de Inicialización', message: 'No se detectó la organización relacionada. Es necesario incluir el parámetro "organization_id" en la URL.' })
 
@@ -35,7 +39,7 @@ function App() {
 
   // ── Lista ──
   const [f, setF] = useState({ tipo: '', estado: '', origen: '' })
-  const [texto, setTexto] = useState(() => params.get('invoice_number') || '')
+  const [fx, setFx] = useState<FiltroCfdi>(() => ({ texto: params.get('invoice_number') || '' }))
   const [lista, setLista] = useState<Cfdi[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -44,9 +48,13 @@ function App() {
     setLoading(true); setError('')
     try { setLista(await getCfdis(org, f)) } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo cargar la lista.') } finally { setLoading(false) }
   }
-  useEffect(() => { void load() }, [org, f]) // eslint-disable-line react-hooks/exhaustive-deps
-  const filas = useMemo(() => (lista ?? []).filter(c => coincide(texto, c.invoice_number, c.uuid, c.receptor_rfc, serieFolio(c), c.payment_id, ...(c.facturas ?? []).map(f => f.invoice_number), c.receptor?.nombre))
-    .sort((a, b) => (b.fecha_timbrado || b.creado_en || '').localeCompare(a.fecha_timbrado || a.creado_en || '') || b.id - a.id), [lista, texto])
+  useEffect(() => { if (vista === 'lista') void load() }, [org, f]) // eslint-disable-line react-hooks/exhaustive-deps
+  const clientes = useMemo(() => clientesDe(lista ?? []), [lista])
+  const monedas = useMemo(() => monedasDe(lista ?? []), [lista])
+  const filas = useMemo(() => filtrarCfdis(lista ?? [], fx)
+    .sort((a, b) => (b.fecha_timbrado || b.creado_en || '').localeCompare(a.fecha_timbrado || a.creado_en || '') || b.id - a.id), [lista, fx])
+  const filtroTexto = [f.tipo ? TIPO_LABEL[f.tipo] : 'Todos los tipos', f.estado ? ESTADO_LABEL[f.estado as Estado] : 'Todos los estados',
+    f.origen === 'aptus' ? 'Timbrados en Aptus' : f.origen === 'interno' ? 'Registro manual' : 'Timbrados y registrados', describirFiltro(fx, clientes)].filter(Boolean).join(' · ')
 
   // ── Detalle ──
   const [selId, setSelId] = useState<number | null>(inicial)
@@ -122,19 +130,16 @@ function App() {
       <Toaster position="top-center" richColors />
       <Card className="w-full bg-gradient-to-b from-[#F3F9FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-5 lg:p-8 print:p-0 print:border-0 print:shadow-none print:rounded-none print:bg-none print:bg-white relative animate__animated animate__fadeIn animate__faster">
         <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0 print:hidden"></div>
-        <Encabezado icon={FileText} titulo="CFDI emitidos" subtitulo="Facturas y complementos timbrados: archivos, estatus ante el SAT y cancelación" theme={theme} setTheme={setTheme}
-          acciones={<Button variant="outline" onClick={() => void load()} disabled={loading} className="flex-1 lg:flex-none h-11 px-4 rounded-lg border-slate-200 text-slate-700 gap-2"><RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />Actualizar</Button>} />
-        <NavCfdi actual="emitidos" />
+        <Encabezado icon={FileText} titulo={vista === 'saldos' ? 'Saldos de CFDI' : 'CFDI emitidos'} subtitulo={vista === 'saldos' ? 'Cada CFDI con sus complementos de pago: total, pagado, saldo insoluto y lo que falta por complementar' : 'Facturas y complementos timbrados: archivos, estatus ante el SAT y cancelación'} theme={theme} setTheme={setTheme}
+          acciones={<Button variant="outline" onClick={() => vista === 'saldos' ? setRecarga(n => n + 1) : void load()} disabled={loading} className="flex-1 lg:flex-none h-11 px-4 rounded-lg border-slate-200 text-slate-700 gap-2"><RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />Actualizar</Button>} />
+        <NavCfdi actual={vista === 'saldos' ? 'saldos' : 'emitidos'} />
         <AvisoProveedor p={prov.p} error={prov.error} />
 
-        <div className="relative z-10 grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-4 items-start">
+        {vista === 'saldos' ? (org && <SaldosCfdi key={recarga} org={org} />) : (
+        <div className="relative z-10 grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-4 items-start print:block">
           <section className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
-            <EncabezadoImpresion titulo="CFDI emitidos" lineas={[
-              [f.tipo ? TIPO_LABEL[f.tipo] : 'Todos los tipos', f.estado ? ESTADO_LABEL[f.estado as Estado] : 'Todos los estados',
-                f.origen === 'aptus' ? 'Timbrados en Aptus' : f.origen === 'interno' ? 'Registro manual' : 'Timbrados y registrados', texto.trim() && `Búsqueda: "${texto.trim()}"`].filter(Boolean).join(' · '),
-              `${filas.length} CFDI`,
-            ]} />
-            <div className="flex flex-wrap items-center gap-2 mb-3 print:hidden">
+            <EncabezadoImpresion titulo="CFDI emitidos" lineas={[filtroTexto, `${filas.length} CFDI`]} />
+            <div className="flex flex-wrap items-center gap-2 mb-2 print:hidden">
               <select className={selectCls} value={f.tipo} onChange={e => setF(x => ({ ...x, tipo: e.target.value }))} aria-label="Tipo">
                 <option value="">Todos los tipos</option><option value="I">Ingreso</option><option value="E">Egreso</option><option value="P">Complemento de pago</option>
               </select>
@@ -144,28 +149,31 @@ function App() {
               <select className={selectCls} value={f.origen} onChange={e => setF(x => ({ ...x, origen: e.target.value }))} aria-label="Origen">
                 <option value="">Timbrados y registrados</option><option value="aptus">Timbrados en Aptus</option><option value="interno">Registro manual</option>
               </select>
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <Input className={cn(inputCls, 'pl-8 pr-8')} placeholder="Factura, UUID, RFC o serie-folio" value={texto} onChange={e => setTexto(e.target.value)} aria-label="Buscar" />
-                {texto && <button type="button" aria-label="Borrar búsqueda" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400" onClick={() => setTexto('')}><X className="w-4 h-4" /></button>}
+              <div className="flex gap-2 ml-auto">
+                <BotonExcel nombre={`CFDI emitidos ${hoy()}`} disabled={!filas.length} className="h-9" hojas={() => [
+                  { nombre: 'CFDI', encabezado: encabezadoLibro('CFDI emitidos', filtroTexto), columnas: COLS_CFDI, filas },
+                  ...(filas.some(c => c.tipo === 'P') ? [{ nombre: 'Documentos de complementos', encabezado: encabezadoLibro('Facturas pagadas en cada complemento', filtroTexto), columnas: COLS_DOCS_COMPLEMENTO, filas: docsComplementos(filas.filter(c => c.tipo === 'P')) }] : []),
+                ]} />
+                <BotonPdf titulo={`CFDI emitidos ${hoy()}`} disabled={!filas.length} className="h-9" />
               </div>
-              <BotonCsv nombre={`CFDI emitidos ${new Date().toISOString().slice(0, 10)}`} csv={() => cfdisCsv(filas)} disabled={!filas.length} className="h-9" />
-              <BotonPdf titulo={`CFDI emitidos ${new Date().toISOString().slice(0, 10)}`} disabled={!filas.length} className="h-9" />
             </div>
+            <div className="mb-3"><BarraFiltros f={fx} set={setFx} clientes={clientes} monedas={monedas} metodo placeholder="Factura, UUID, RFC, serie-folio o cliente" /></div>
             {error && <p role="alert" className="text-xs text-red-700 mb-2">{error}</p>}
             {loading && !lista ? <p className="text-xs text-slate-500">Cargando…</p> : !filas.length ? <p className="text-sm text-slate-500">No hay CFDI con estos filtros.</p> : (
-              <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
+              <div className="overflow-x-auto max-h-[640px] overflow-y-auto print:max-h-none print:overflow-visible">
                 <table className="w-full min-w-[640px] text-xs">
-                  <thead className="sticky top-0 bg-white"><tr className="border-b border-slate-200"><th className={th}>Serie-folio</th><th className={th}>Factura / pago</th><th className={th}>Receptor</th><th className={cn(th, 'text-right')}>Total</th><th className={th}>Estado</th></tr></thead>
+                  <thead className="sticky top-0 bg-white print:static"><tr className="border-b border-slate-200"><th className={th}>Serie-folio</th><th className={th}>Factura / pago</th><th className={cn(th, 'hidden print:table-cell')}>Cliente</th><th className={th}>Receptor</th><th className={cn(th, 'text-right')}>Total</th><th className={th}>Estado</th><th className={cn(th, 'hidden print:table-cell')}>UUID</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {filas.map(x => (
                       <tr key={x.id} onClick={() => elegir(x)} className={cn('cursor-pointer align-top hover:bg-theme-light/50', selId === x.id && 'bg-theme-light')}>
                         <td className="py-2 pr-3 whitespace-nowrap"><button type="button" className="font-semibold text-slate-800 hover:underline" onClick={e => { e.stopPropagation(); elegir(x) }}>{serieFolio(x)}</button>
                           <span className="block text-[10px] text-slate-500">{TIPO_LABEL[x.tipo] ?? x.tipo} · {formatFecha(x.fecha_timbrado || x.fecha)}</span></td>
                         <td className="py-2 pr-3">{facturasDe(x) || '—'}{etiquetaParte(x) && <span className="block text-[10px] text-slate-500">{etiquetaParte(x)}</span>}{x.tipo === 'P' && x.payment_id && <span className="block text-[10px] text-slate-500">Pago {x.payment_id.slice(-6)}</span>}</td>
+                        <td className="py-2 pr-3 hidden print:table-cell">{x.cliente?.nombre ?? '—'}</td>
                         <td className="py-2 pr-3"><span className="font-mono text-[11px]">{x.receptor_rfc || '—'}</span>{x.receptor && !x.receptor.principal && <span className="block text-[10px] text-slate-500">razón social hija</span>}</td>
-                        <td className={cn(num, 'py-2 pr-3')}>{x.tipo === 'P' ? <span className="text-slate-400">—</span> : formatMoney(x.total, x.moneda)}</td>
+                        <td className={cn(num, 'py-2 pr-3')}>{x.tipo === 'P' ? (x.documentos?.length ? <span className="text-slate-600" title="Pagado en el complemento">{formatMoney(x.documentos.reduce((t, d) => t + Number(d.importe_pagado ?? 0), 0), x.documentos[0]?.moneda_dr)}</span> : <span className="text-slate-400">—</span>) : formatMoney(x.total, x.moneda)}</td>
                         <td className="py-2"><EstadoBadge e={x.estado} prueba={x.prueba} />{x.origen === 'interno' && <span className="block text-[10px] text-slate-500">registro manual</span>}</td>
+                        <td className="py-2 pl-3 hidden print:table-cell font-mono text-[9px]">{x.uuid ?? ''}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -245,6 +253,7 @@ function App() {
               )}
           </section>
         </div>
+        )}
         <p className="mt-4 text-[11px] text-slate-500 relative z-10">El estatus final de una cancelación lo da el SAT. El XML y el PDF de cada CFDI se guardan como adjuntos de la factura (o del pago) en Books.</p>
       </Card>
 
