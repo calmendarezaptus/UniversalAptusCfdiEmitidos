@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
-import { Archivos, AvisoProveedor, CancelacionInfo, Encabezado, EstadoBadge, Mensajes, NavCfdi, urlEmitido } from '@/components/Comun'
+import { AdjuntosBooks, Archivos, AvisoProveedor, CancelacionInfo, Encabezado, EstadoBadge, Mensajes, NavCfdi, urlEmitido } from '@/components/Comun'
 import { DialogoSustituir } from '@/components/Sustituir'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls, useTheme } from '@/lib/ui'
@@ -231,6 +231,7 @@ function App() {
                     </div>
                   )}
                   {org && c.uuid && <Archivos org={org} c={c} />}
+                  {org && <AdjuntosBooks org={org} c={c} puedeEscribir={esAptus && c.origen === 'aptus'} onCambio={() => cargar(c.id)} />}
                   <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
                     {c.origen === 'aptus' && c.uuid && esAptus && (
                       <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!!busy} onClick={() => void consultarSat()}>
@@ -244,7 +245,7 @@ function App() {
               )}
           </section>
         </div>
-        <p className="mt-4 text-[11px] text-slate-500 relative z-10">El estatus final de una cancelación lo da el SAT. Desde aquí no se escribe en Books.</p>
+        <p className="mt-4 text-[11px] text-slate-500 relative z-10">El estatus final de una cancelación lo da el SAT. El XML y el PDF de cada CFDI se guardan como adjuntos de la factura (o del pago) en Books.</p>
       </Card>
 
       <Dialog open={cancelOpen} onOpenChange={v => { if (!busy) setCancelOpen(v) }}>
