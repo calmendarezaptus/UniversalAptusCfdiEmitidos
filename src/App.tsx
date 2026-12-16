@@ -36,6 +36,7 @@ function App() {
   const [prov, setProv] = useState<{ p: Proveedor | null; error: string }>({ p: null, error: '' })
   useEffect(() => { if (org) getProveedor(org).then(p => setProv({ p, error: '' })).catch(e => setProv({ p: null, error: e instanceof Error ? e.message : 'No se pudo consultar el proveedor.' })) }, [org])
   const esAptus = prov.p?.proveedor === 'aptus'
+  const esHibrido = prov.p?.proveedor === 'hibrido'
 
   // ── Lista ──
   const [f, setF] = useState({ tipo: '', estado: '', origen: '' })
@@ -54,7 +55,7 @@ function App() {
   const filas = useMemo(() => filtrarCfdis(lista ?? [], fx)
     .sort((a, b) => (b.fecha_timbrado || b.creado_en || '').localeCompare(a.fecha_timbrado || a.creado_en || '') || b.id - a.id), [lista, fx])
   const filtroTexto = [f.tipo ? TIPO_LABEL[f.tipo] : 'Todos los tipos', f.estado ? ESTADO_LABEL[f.estado as Estado] : 'Todos los estados',
-    f.origen === 'aptus' ? 'Timbrados en Aptus' : f.origen === 'interno' ? 'Registro manual' : 'Timbrados y registrados', describirFiltro(fx, clientes)].filter(Boolean).join(' · ')
+    f.origen === 'aptus' ? 'Timbrados en Aptus' : f.origen === 'interno' ? 'Registro manual' : f.origen === 'creator' ? 'Importados de Creator' : 'Timbrados y registrados', describirFiltro(fx, clientes)].filter(Boolean).join(' · ')
 
   // ── Detalle ──
   const [selId, setSelId] = useState<number | null>(inicial)
@@ -147,7 +148,7 @@ function App() {
                 <option value="">Todos los estados</option>{(Object.keys(ESTADO_LABEL) as Estado[]).map(e => <option key={e} value={e}>{ESTADO_LABEL[e]}</option>)}
               </select>
               <select className={selectCls} value={f.origen} onChange={e => setF(x => ({ ...x, origen: e.target.value }))} aria-label="Origen">
-                <option value="">Timbrados y registrados</option><option value="aptus">Timbrados en Aptus</option><option value="interno">Registro manual</option>
+                <option value="">Timbrados y registrados</option><option value="aptus">Timbrados en Aptus</option><option value="interno">Registro manual</option>{(esHibrido || f.origen === 'creator') && <option value="creator">Importados de Creator</option>}
               </select>
               <div className="flex gap-2 ml-auto">
                 <BotonExcel nombre={`CFDI emitidos ${hoy()}`} disabled={!filas.length} className="h-9" hojas={() => [
@@ -172,7 +173,7 @@ function App() {
                         <td className="py-2 pr-3 hidden print:table-cell">{x.cliente?.nombre ?? '—'}</td>
                         <td className="py-2 pr-3"><span className="font-mono text-[11px]">{x.receptor_rfc || '—'}</span>{x.receptor && !x.receptor.principal && <span className="block text-[10px] text-slate-500">razón social hija</span>}</td>
                         <td className={cn(num, 'py-2 pr-3')}>{x.tipo === 'P' ? (x.documentos?.length ? <span className="text-slate-600" title="Pagado en el complemento">{formatMoney(x.documentos.reduce((t, d) => t + Number(d.importe_pagado ?? 0), 0), x.documentos[0]?.moneda_dr)}</span> : <span className="text-slate-400">—</span>) : formatMoney(x.total, x.moneda)}</td>
-                        <td className="py-2"><EstadoBadge e={x.estado} prueba={x.prueba} />{x.origen === 'interno' && <span className="block text-[10px] text-slate-500">registro manual</span>}</td>
+                        <td className="py-2"><EstadoBadge e={x.estado} prueba={x.prueba} />{x.origen === 'interno' && <span className="block text-[10px] text-slate-500">registro manual</span>}{x.origen === 'creator' && <span className="block text-[10px] text-slate-500">importado de Creator</span>}</td>
                         <td className="py-2 pl-3 hidden print:table-cell font-mono text-[9px]">{x.uuid ?? ''}</td>
                       </tr>
                     ))}
@@ -212,6 +213,7 @@ function App() {
                       {c.tipo_cambio_fix ? ` · FIX ${c.tipo_cambio_fix} (${formatFecha(c.tipo_cambio_fix_fecha)})` : ''}{c.tipo_cambio_confirmado ? ' · confirmado a mano' : ''}
                     </p>
                   )}
+                  {c.origen === 'creator' && <p className="text-xs rounded-lg border border-slate-200 bg-slate-50 p-2 text-slate-700">Importado de la app de CFDI en Creator{c.creator?.reporte ? ` (${c.creator.reporte})` : ''}: aquí solo se consulta; no se cancela ni se adjunta desde Aptus.</p>}
                   {!!c.advertencias?.length && <ul className="text-xs rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-900 list-disc pl-6">{c.advertencias.map(a => <li key={a}>{a}</li>)}</ul>}
                   {c.error && !c.bloqueantes?.length && <p role="alert" className="text-xs text-red-700">{c.error}{c.error_api?.code ? ` (${c.error_api.code})` : ''}</p>}
                   <Mensajes bloqueantes={c.bloqueantes} titulo="La API rechazó el timbrado:" />
