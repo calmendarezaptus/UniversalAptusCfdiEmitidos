@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { inputCls } from '@/lib/ui'
 import { PAGOS_URL, screenUrl } from '@/lib/api'
 import {
-  clientesDe, COLS_SALDOS, COLS_SALDOS_COMPLEMENTOS, complementosDeSaldos, describirFiltro, facturasCfdi, fechaCfdi, filtrarCfdis, filtrarSaldos, formatFecha, formatMoney,
+  clientesDe, COLS_SALDOS, desgloseCfdi, COLS_SALDOS_COMPLEMENTOS, complementosDeSaldos, describirFiltro, facturasCfdi, fechaCfdi, filtrarCfdis, filtrarSaldos, formatFecha, formatMoney,
   getCfdis, getPagos, monedasDe, saldosCfdi, serieFolio, SITUACION_LABEL, totalesSaldos,
   type Cfdi, type FiltroCfdi, type FiltroSaldo, type Pago, type SaldoCfdi, type SituacionSaldo,
 } from '@/lib/cfdi'
@@ -18,6 +18,8 @@ import {
 // Un CFDI PUE se paga en una exhibición: no lleva complementos y su saldo insoluto es 0.
 const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left align-bottom'
 const num = 'tabular-nums text-right whitespace-nowrap'
+// Desglose honorarios / gastos (sale de las líneas de cada factura del CFDI; "—" si el CFDI no las trae).
+const DESGLOSE = [['honorarios', 'Honorarios'], ['iva_honorarios', 'IVA honorarios'], ['gastos', 'Gastos'], ['iva_gastos', 'IVA gastos']] as const
 const SIT_CLS: Record<SituacionSaldo, string> = {
   pue: 'border-slate-200 bg-slate-50 text-slate-700', liquidado: 'border-emerald-200 bg-emerald-50 text-emerald-800', parcial: 'border-amber-200 bg-amber-50 text-amber-800',
   sin_pagos: 'border-sky-200 bg-sky-50 text-sky-800', cancelado: 'border-red-200 bg-red-50 text-red-700',
@@ -88,9 +90,9 @@ export function SaldosCfdi({ org }: { org: string }) {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 mb-3">
           {totales.map(t => (
             <div key={t.moneda} className="rounded-lg border border-slate-200 bg-slate-50/60 p-2 text-xs">
-              <p className="font-semibold text-slate-700 mb-1">{t.moneda} · {t.cfdi} CFDI</p>
+              <p className="font-semibold text-slate-700 mb-1">{t.moneda} · {t.cfdi} CFDI{t.sin_desglose ? <span className="font-normal text-slate-500"> · {t.sin_desglose} sin desglose</span> : null}</p>
               <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-                {([['Total', t.total], ['Pagado con complemento', t.complementado], ['Saldo insoluto', t.insoluto], ['Cobrado sin complemento', t.sinComplemento], ['Por cobrar', t.porCobrar]] as const).map(([l, v]) => (
+                {([...DESGLOSE.map(([k, l]) => [l, t[k]] as const), ['Total', t.total], ['Pagado con complemento', t.complementado], ['Saldo insoluto', t.insoluto], ['Cobrado sin complemento', t.sinComplemento], ['Por cobrar', t.porCobrar]] as const).map(([l, v]) => (
                   <div key={l} className="contents"><dt className="text-slate-500">{l}</dt><dd className={cn(num, l === 'Por cobrar' && 'font-semibold')}>{formatMoney(v)}</dd></div>
                 ))}
               </dl>
@@ -102,9 +104,10 @@ export function SaldosCfdi({ org }: { org: string }) {
       {loading && !data ? <p role="status" className="text-sm text-slate-600 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Cargando CFDI y pagos…</p>
         : !filas.length ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Info className="w-4 h-4" />No hay CFDI de ingreso con estos filtros.</p> : (
           <div className="overflow-x-auto max-h-[720px] overflow-y-auto print:max-h-none print:overflow-visible">
-            <table className="w-full min-w-[1080px] text-xs">
+            <table className="w-full min-w-[1440px] text-xs">
               <thead className="sticky top-0 bg-white print:static"><tr className="border-b border-slate-200">
                 <th className={th}>CFDI</th><th className={th}>Cliente / receptor</th><th className={th}>Facturas</th>
+                {DESGLOSE.map(([, l]) => <th key={l} className={cn(th, 'text-right')}>{l}</th>)}
                 <th className={cn(th, 'text-right')}>Total</th><th className={cn(th, 'text-right')}>Pagado con complemento</th><th className={cn(th, 'text-right')}>Saldo insoluto</th>
                 <th className={cn(th, 'text-right')}>Cobrado sin complemento</th><th className={cn(th, 'text-right')}>Por cobrar</th><th className={th}>Complementos de pago</th><th className={th}>Situación</th>
               </tr></thead>
@@ -112,7 +115,8 @@ export function SaldosCfdi({ org }: { org: string }) {
               {totales.length > 0 && (
                 <tfoot className="border-t-2 border-slate-300 font-semibold">{totales.map(t => (
                   <tr key={t.moneda}>
-                    <td className="py-1.5 pr-3" colSpan={3}>Total {t.moneda} ({t.cfdi} CFDI)</td>
+                    <td className="py-1.5 pr-3" colSpan={3}>Total {t.moneda} ({t.cfdi} CFDI){t.sin_desglose ? <span className="block text-[10px] font-normal text-slate-500">{t.sin_desglose} sin desglose</span> : null}</td>
+                    {DESGLOSE.map(([k, l]) => <td key={l} className={cn(num, 'pr-3')}>{formatMoney(t[k])}</td>)}
                     <td className={cn(num, 'pr-3')}>{formatMoney(t.total)}</td><td className={cn(num, 'pr-3')}>{formatMoney(t.complementado)}</td><td className={cn(num, 'pr-3')}>{formatMoney(t.insoluto)}</td>
                     <td className={cn(num, 'pr-3')}>{formatMoney(t.sinComplemento)}</td><td className={cn(num, 'pr-3')}>{formatMoney(t.porCobrar)}</td><td colSpan={2} />
                   </tr>
@@ -121,7 +125,7 @@ export function SaldosCfdi({ org }: { org: string }) {
             </table>
           </div>
         )}
-      <p className="mt-2 text-[11px] text-slate-500">Los totales no suman los CFDI cancelados. Los importes están en la moneda de cada CFDI.</p>
+      <p className="mt-2 text-[11px] text-slate-500">Los totales no suman los CFDI cancelados. Los importes están en la moneda de cada CFDI. Honorarios y gastos (con su IVA) salen de las líneas de cada factura del CFDI; "—" = sin desglose.</p>
     </section>
   )
 }
@@ -130,6 +134,7 @@ function Fila({ s }: { s: SaldoCfdi }) {
   const c = s.c
   const ppd = s.situacion !== 'pue' && s.situacion !== 'cancelado'
   const vacio = <span className="text-slate-400">—</span>
+  const d = desgloseCfdi(c)
   return (
     <tr className="align-top">
       <td className="py-2 pr-3 whitespace-nowrap">
@@ -140,6 +145,7 @@ function Fila({ s }: { s: SaldoCfdi }) {
       <td className="py-2 pr-3 max-w-[220px]">{c.cliente?.nombre ?? '—'}<span className="block font-mono text-[10px] text-slate-500">{c.receptor_rfc}</span>
         {c.receptor && !c.receptor.principal && <span className="block text-[10px] text-slate-500">razón social hija</span>}</td>
       <td className="py-2 pr-3">{facturasCfdi(c).join(', ') || '—'}</td>
+      {DESGLOSE.map(([k, l]) => <td key={l} className={cn(num, 'py-2 pr-3')} title={d ? undefined : 'Sin desglose: el CFDI no trae las líneas de la factura'}>{d ? (d[k] ? formatMoney(d[k]) : vacio) : vacio}</td>)}
       <td className={cn(num, 'py-2 pr-3')}>{formatMoney(s.total, c.moneda)}</td>
       <td className={cn(num, 'py-2 pr-3')}>{ppd ? formatMoney(s.complementado) : vacio}</td>
       <td className={cn(num, 'py-2 pr-3', s.insoluto > 0 && 'font-semibold')}>{ppd ? formatMoney(s.insoluto) : vacio}</td>
