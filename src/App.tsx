@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import 'animate.css'
 import { Toaster, toast } from 'sonner'
-import { Ban, FileText, Info, Loader2, RefreshCw, Replace, ShieldCheck } from 'lucide-react'
+import { Ban, Eraser, FileText, Info, Loader2, RefreshCw, Replace, ShieldCheck } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
 import { BotonExcel, encabezadoLibro, hoy } from '@/components/ExportarExcel'
@@ -12,10 +12,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { StatusModal, type StatusModalType } from '@/components/StatusModal'
 import { AdjuntosBooks, Archivos, AvisoProveedor, BarraFiltros, CancelacionInfo, Encabezado, EstadoBadge, Mensajes, NavCfdi, urlEmitido } from '@/components/Comun'
 import { DialogoSustituir } from '@/components/Sustituir'
+import { DialogoQuitarPrueba } from '@/components/QuitarPrueba'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls, useTheme } from '@/lib/ui'
 import {
-  cancelarCfdi, clientesDe, COLS_CFDI, COLS_DOCS_COMPLEMENTO, describirFiltro, docsComplementos, ESTADO_LABEL, filtrarCfdis, monedasDe, etiquetaParte, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
+  cancelarCfdi, clientesDe, COLS_CFDI, COLS_DOCS_COMPLEMENTO, describirFiltro, docsComplementos, ESTADO_LABEL, filtrarCfdis, monedasDe, etiquetaParte, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, sePuedeOfrecerQuitar, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
   type Cancelable, type Cfdi, type Estado, type FiltroCfdi, type Proveedor,
 } from '@/lib/cfdi'
 
@@ -120,6 +121,7 @@ function App() {
 
   // ── Sustituir (CFDI nuevo relacionado 04; el anterior se cancela con 01) ──
   const [sustOpen, setSustOpen] = useState(false)
+  const [quitarOpen, setQuitarOpen] = useState(false)
 
   const c = sel.c
   const cancelable = !!c && esAptus && c.origen === 'aptus' && c.estado === 'vigente' && !!c.uuid
@@ -250,6 +252,8 @@ function App() {
                     )}
                     {sustituible && <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!!busy} onClick={() => setSustOpen(true)} title="CFDI nuevo (otra razón social, moneda o datos) que reemplaza a este"><Replace className="w-4 h-4" />Sustituir</Button>}
                     {cancelable && <Button variant="outline" className="h-10 gap-1.5 border-red-200 text-red-700 hover:bg-red-50" disabled={!!busy} onClick={abrirCancelar}><Ban className="w-4 h-4" />Cancelar CFDI</Button>}
+                    {sePuedeOfrecerQuitar(c) && <Button variant="outline" className="h-10 gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50" disabled={!!busy} onClick={() => setQuitarOpen(true)}
+                      title="Solo CFDI de prueba que el SAT no tiene: se marca como quitado, sin pedir cancelación"><Eraser className="w-4 h-4" />Quitar (prueba)</Button>}
                   </div>
                 </div>
               )}
@@ -304,6 +308,8 @@ function App() {
           </div>
         </DialogContent>
       </Dialog>
+      {org && c && <DialogoQuitarPrueba org={org} c={c} open={quitarOpen} onOpenChange={setQuitarOpen} onListo={() => { void cargar(c.id); void load() }}
+        avisar={(title, message, type = 'error') => setModal({ isOpen: true, type, title, message })} />}
       {org && c && <DialogoSustituir org={org} c={c} open={sustOpen} onOpenChange={setSustOpen} onListo={() => { void cargar(c.id); void load() }}
         avisar={(title, message, type = 'error') => setModal({ isOpen: true, type, title, message })} />}
       <StatusModal isOpen={modal.isOpen} onClose={!org ? undefined : () => setModal(m => ({ ...m, isOpen: false }))} type={modal.type} title={modal.title} message={modal.message} />
