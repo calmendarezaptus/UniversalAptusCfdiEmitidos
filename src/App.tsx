@@ -15,13 +15,15 @@ import { DialogoSustituir } from '@/components/Sustituir'
 import { DialogoQuitarPrueba } from '@/components/QuitarPrueba'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls, useTheme } from '@/lib/ui'
-import { tieneCapacidad,
+import { desgloseCfdi, totalesPorMoneda, tieneCapacidad,
   cancelarCfdi, clientesDe, COLS_CFDI, COLS_DOCS_COMPLEMENTO, describirFiltro, docsComplementos, ESTADO_LABEL, filtrarCfdis, monedasDe, etiquetaParte, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, sePuedeOfrecerQuitar, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
   type Cancelable, type Cfdi, type Estado, type FiltroCfdi, type Proveedor,
 } from '@/lib/cfdi'
 
 type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: string }
 const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500 text-left'
+// Desglose honorarios / gastos en la lista (sale de las líneas de cada factura del CFDI).
+const DESGLOSE_COLS = [['honorarios', 'Honorarios'], ['iva_honorarios', 'IVA hon.'], ['gastos', 'Gastos'], ['iva_gastos', 'IVA gastos']] as const
 const num = 'tabular-nums text-right whitespace-nowrap'
 const selectCls = cn(inputCls, 'px-2 border')
 
@@ -55,6 +57,7 @@ function App() {
   const monedas = useMemo(() => monedasDe(lista ?? []), [lista])
   const filas = useMemo(() => filtrarCfdis(lista ?? [], fx)
     .sort((a, b) => (b.fecha_timbrado || b.creado_en || '').localeCompare(a.fecha_timbrado || a.creado_en || '') || b.id - a.id), [lista, fx])
+  const totales = useMemo(() => totalesPorMoneda(filas), [filas])
   const filtroTexto = [f.tipo ? TIPO_LABEL[f.tipo] : 'Todos los tipos', f.estado ? ESTADO_LABEL[f.estado as Estado] : 'Todos los estados',
     f.origen === 'aptus' ? 'Timbrados en Aptus' : f.origen === 'interno' ? 'Registro manual' : f.origen === 'creator' ? 'Importados de Creator' : 'Timbrados y registrados', describirFiltro(fx, clientes)].filter(Boolean).join(' · ')
 
@@ -164,8 +167,8 @@ function App() {
             {error && <p role="alert" className="text-xs text-red-700 mb-2">{error}</p>}
             {loading && !lista ? <p className="text-xs text-slate-500">Cargando…</p> : !filas.length ? <p className="text-sm text-slate-500">No hay CFDI con estos filtros.</p> : (
               <div className="overflow-x-auto max-h-[640px] overflow-y-auto print:max-h-none print:overflow-visible">
-                <table className="w-full min-w-[640px] text-xs">
-                  <thead className="sticky top-0 bg-white print:static"><tr className="border-b border-slate-200"><th className={th}>Serie-folio</th><th className={th}>Factura / pago</th><th className={cn(th, 'hidden print:table-cell')}>Cliente</th><th className={th}>Receptor</th><th className={cn(th, 'text-right')}>Total</th><th className={th}>Estado</th><th className={cn(th, 'hidden print:table-cell')}>UUID</th></tr></thead>
+                <table className="w-full min-w-[900px] text-xs">
+                  <thead className="sticky top-0 bg-white print:static"><tr className="border-b border-slate-200"><th className={th}>Serie-folio</th><th className={th}>Factura / pago</th><th className={cn(th, 'hidden print:table-cell')}>Cliente</th><th className={th}>Receptor</th>{DESGLOSE_COLS.map(([, t]) => <th key={t} className={cn(th, 'text-right')}>{t}</th>)}<th className={cn(th, 'text-right')}>Total</th><th className={th}>Estado</th><th className={cn(th, 'hidden print:table-cell')}>UUID</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {filas.map(x => (
                       <tr key={x.id} onClick={() => elegir(x)} className={cn('cursor-pointer align-top hover:bg-theme-light/50', selId === x.id && 'bg-theme-light')}>
@@ -174,12 +177,26 @@ function App() {
                         <td className="py-2 pr-3">{facturasDe(x) || '—'}{etiquetaParte(x) && <span className="block text-[10px] text-slate-500">{etiquetaParte(x)}</span>}{x.tipo === 'P' && x.payment_id && <span className="block text-[10px] text-slate-500">Pago {x.payment_id.slice(-6)}</span>}</td>
                         <td className="py-2 pr-3 hidden print:table-cell">{x.cliente?.nombre ?? '—'}</td>
                         <td className="py-2 pr-3"><span className="font-mono text-[11px]">{x.receptor_rfc || '—'}</span>{x.receptor && !x.receptor.principal && <span className="block text-[10px] text-slate-500">razón social hija</span>}</td>
+                        {(() => { const d = desgloseCfdi(x); return DESGLOSE_COLS.map(([k, t]) => <td key={t} className={cn(num, 'py-2 pr-3', !d && 'text-slate-300')}
+                          title={!d && x.tipo !== 'P' ? 'Sin desglose: el CFDI no trae las líneas de la factura' : undefined}>{d ? (d[k] ? formatMoney(d[k], x.moneda) : '—') : '—'}</td>) })()}
                         <td className={cn(num, 'py-2 pr-3')}>{x.tipo === 'P' ? (x.documentos?.length ? <span className="text-slate-600" title="Pagado en el complemento">{formatMoney(x.documentos.reduce((t, d) => t + Number(d.importe_pagado ?? 0), 0), x.documentos[0]?.moneda_dr)}</span> : <span className="text-slate-400">—</span>) : formatMoney(x.total, x.moneda)}</td>
                         <td className="py-2"><EstadoBadge e={x.estado} prueba={x.prueba} />{x.origen === 'interno' && <span className="block text-[10px] text-slate-500">registro manual</span>}{x.origen === 'creator' && <span className="block text-[10px] text-slate-500">importado de Creator</span>}</td>
                         <td className="py-2 pl-3 hidden print:table-cell font-mono text-[9px]">{x.uuid ?? ''}</td>
                       </tr>
                     ))}
                   </tbody>
+                  {totales.length > 0 && (
+                    <tfoot data-totales className="sticky bottom-0 bg-slate-50 print:static">
+                      {totales.map(t => (
+                        <tr key={t.moneda} className="border-t border-slate-300 font-semibold">
+                          <td className="py-2 pr-3" colSpan={2}>Totales {t.moneda}<span className="block text-[10px] font-normal text-slate-500">{t.cfdi} CFDI vigentes{t.sin_desglose ? ` · ${t.sin_desglose} sin desglose` : ''}</span></td>
+                          <td className="py-2 pr-3 hidden print:table-cell" /><td className="py-2 pr-3" />
+                          {DESGLOSE_COLS.map(([k, l]) => <td key={l} className={cn(num, 'py-2 pr-3')}>{formatMoney(t[k], t.moneda)}</td>)}
+                          <td className={cn(num, 'py-2 pr-3')}>{formatMoney(t.total, t.moneda)}</td><td colSpan={2} />
+                        </tr>
+                      ))}
+                    </tfoot>
+                  )}
                 </table>
               </div>
             )}
