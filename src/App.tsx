@@ -15,7 +15,7 @@ import { DialogoSustituir } from '@/components/Sustituir'
 import { DialogoQuitarPrueba } from '@/components/QuitarPrueba'
 import { cn } from '@/lib/utils'
 import { inputCls, labelCls, useTheme } from '@/lib/ui'
-import {
+import { tieneCapacidad,
   cancelarCfdi, clientesDe, COLS_CFDI, COLS_DOCS_COMPLEMENTO, describirFiltro, docsComplementos, ESTADO_LABEL, filtrarCfdis, monedasDe, etiquetaParte, formatFecha, formatMoney, FUENTE_TC_LABEL, getCancelable, getCfdi, getCfdis, getEstatus, getProveedor, sePuedeOfrecerQuitar, MOTIVOS, serieFolio, TIPO_LABEL, UUID_RE, validarCancelacion,
   type Cancelable, type Cfdi, type Estado, type FiltroCfdi, type Proveedor,
 } from '@/lib/cfdi'
@@ -124,7 +124,7 @@ function App() {
   const [quitarOpen, setQuitarOpen] = useState(false)
 
   const c = sel.c
-  const cancelable = !!c && esAptus && c.origen === 'aptus' && c.estado === 'vigente' && !!c.uuid
+  const cancelable = !!c && esAptus && tieneCapacidad(prov.p, 'cancelar') && c.origen === 'aptus' && c.estado === 'vigente' && !!c.uuid
   const sustituible = cancelable && c?.tipo === 'I' && !c?.sustituido_por
   const sustituidoPor = c?.sustituido_por == null ? null : typeof c.sustituido_por === 'number' ? { cfdi_id: c.sustituido_por } : c.sustituido_por
   const facturasDe = (x: Cfdi) => (x.facturas?.length ? x.facturas.map(f => f.invoice_number) : [x.invoice_number]).filter(Boolean).join(', ')
@@ -252,7 +252,7 @@ function App() {
                     )}
                     {sustituible && <Button variant="outline" className="h-10 gap-1.5 border-slate-200" disabled={!!busy} onClick={() => setSustOpen(true)} title="CFDI nuevo (otra razón social, moneda o datos) que reemplaza a este"><Replace className="w-4 h-4" />Sustituir</Button>}
                     {cancelable && <Button variant="outline" className="h-10 gap-1.5 border-red-200 text-red-700 hover:bg-red-50" disabled={!!busy} onClick={abrirCancelar}><Ban className="w-4 h-4" />Cancelar CFDI</Button>}
-                    {sePuedeOfrecerQuitar(c) && <Button variant="outline" className="h-10 gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50" disabled={!!busy} onClick={() => setQuitarOpen(true)}
+                    {sePuedeOfrecerQuitar(c) && tieneCapacidad(prov.p, 'quitar_prueba') && <Button variant="outline" className="h-10 gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50" disabled={!!busy} onClick={() => setQuitarOpen(true)}
                       title="Solo CFDI de prueba que el SAT no tiene: se marca como quitado, sin pedir cancelación"><Eraser className="w-4 h-4" />Quitar (prueba)</Button>}
                   </div>
                 </div>
